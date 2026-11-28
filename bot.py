@@ -128,6 +128,21 @@ COMMANDS_TEXT = (
 )
 
 #Functions
+GENERAL_PREFIX = "geral"
+MAX_GENERAL_CHUNKS = 6
+
+
+def _query_chunks(embedding, n_results: int, where: dict | None) -> list[tuple[float, str, str]]:
+    results = rag_collection.query(query_embeddings=[embedding], n_results=n_results, where=where)
+    documents = (results.get("documents") or [[]])[0]
+    metadatas = (results.get("metadatas") or [[]])[0]
+    distances = (results.get("distances") or [[]])[0]
+    return [
+        (distance, text, fontes.doc_title((metadata or {}).get("filename")))
+        for text, metadata, distance in zip(documents, metadatas, distances)
+    ]
+
+
 async def retrieve_context(question: str, course_prefix: str | None, n_results: int = 10) -> list[tuple[str, str]] | None:
     try:
         embed_response = await gemini_client.aio.models.embed_content(
@@ -136,17 +151,15 @@ async def retrieve_context(question: str, course_prefix: str | None, n_results: 
             config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
         )
         query_embedding = embed_response.embeddings[0].values
-        results = rag_collection.query(
-            query_embeddings=[query_embedding],
-            n_results=n_results,
-            where={"course": course_prefix} if course_prefix else None,
-        )
-        documents = (results.get("documents") or [[]])[0]
-        metadatas = (results.get("metadatas") or [[]])[0]
-        return [
-            (text, fontes.doc_title((metadata or {}).get("filename")))
-            for text, metadata in zip(documents, metadatas)
-        ]
+        if course_prefix:
+            # The course's documents plus university-wide rules (trancamento, frequência, estágio...),
+            # merged by relevance; general chunks are capped so they can't crowd out the course's own.
+            hits = _query_chunks(query_embedding, n_results, {"course": course_prefix})
+            hits += _query_chunks(query_embedding, MAX_GENERAL_CHUNKS, {"course": GENERAL_PREFIX})
+            hits = sorted(hits, key=lambda hit: hit[0])[:n_results]
+        else:
+            hits = _query_chunks(query_embedding, n_results, None)
+        return [(text, title) for _, text, title in hits]
     except APIError as e:
         logger.warning("Falha ao buscar contexto no RAG: %s", e)
         return None

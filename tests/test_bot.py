@@ -206,6 +206,39 @@ def test_unexpected_error_still_answers_and_removes_typing(monkeypatch):
     assert recorder.visible == [bot.ERROR_REPLY]
 
 
+def test_retrieve_context_merges_course_and_general_documents(monkeypatch):
+    class FakeCollection:
+        def __init__(self):
+            self.wheres = []
+
+        def query(self, query_embeddings, n_results, where):
+            self.wheres.append((where, n_results))
+            course = (where or {}).get("course")
+            if course == "geral":
+                dists = [0.1, 0.2, 0.3, 0.35, 0.36, 0.37][:n_results]
+                files = ["geral_portaria_prograd-47-2019_trancamento-total.pdf"] * len(dists)
+            else:
+                dists = [0.25 + i / 100 for i in range(n_results)]
+                files = ["cc_ppc_2022.pdf"] * len(dists)
+            return {"documents": [[f"{course}-{d}" for d in dists]], "metadatas": [[{"filename": f} for f in files]],
+                    "distances": [dists]}
+
+    async def fake_embed(**kwargs):
+        return SimpleNamespace(embeddings=[SimpleNamespace(values=[0.0])])
+
+    fake = FakeCollection()
+    monkeypatch.setattr(bot, "rag_collection", fake)
+    monkeypatch.setattr(bot.gemini_client.aio.models, "embed_content", fake_embed)
+    chunks = run(bot.retrieve_context("posso trancar o curso?", "cc"))
+    assert fake.wheres == [({"course": "cc"}, 10), ({"course": "geral"}, bot.MAX_GENERAL_CHUNKS)]
+    assert len(chunks) == 10
+    assert chunks[0] == ("geral-0.1", "Portaria Prograd nº 47/2019 (trancamento total)")   # most relevant first
+    assert sum(title.startswith("Portaria") for _, title in chunks) <= bot.MAX_GENERAL_CHUNKS
+    fake.wheres.clear()
+    run(bot.retrieve_context("oi", None))
+    assert fake.wheres == [(None, 10)]
+
+
 def test_retrieve_context_survives_network_errors(monkeypatch):
     async def broken_embed(**kwargs):
         raise ConnectionError("sem internet")

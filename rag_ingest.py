@@ -29,6 +29,7 @@ COURSE_FOLDERS = {
     "ep": "Eng. Producao",
     "ec": "Eng. Civil",
     "em": "Eng. Mecanica",
+    "geral": "Geral",
 }
 
 CC_FILES = [
@@ -78,12 +79,37 @@ EM_FILES = [
     "em_optativas_2019.2.pdf",
 ]
 
+# University-wide rules for every course. Left out: the UFC Statute (institutional structure, mostly
+# noise for students) and the two scanned scholarship resolutions whose text extraction is garbage.
+GERAL_FILES = [
+    "geral_regimento_geral-ufc_2025.pdf",
+    "geral_guia_rapido-do-aluno-ufc_2026.pdf",
+    "geral_lei_11788-2008_estagio.pdf",
+    "geral_portaria_reitoria-123-2018_estagio-lei-11788.pdf",
+    "geral_resolucao_cepe-32-2009_estagio-curricular-supervisionado.pdf",
+    "geral_portaria_prograd-47-2019_trancamento-total.pdf",
+    "geral_portaria_prograd-48-2019_altera-trancamento-total.pdf",
+    "geral_portaria_prograd-103-2019_aproveitamento-de-estudos.pdf",
+    "geral_portaria_prograd-181-2020_outorga-de-grau.pdf",
+    "geral_resolucao_cepe-04-2019_outorga-de-grau.pdf",
+    "geral_portaria_prograd-41-2018_distincoes-academicas.pdf",
+    "geral_resolucao_consuni-45-2018_distincoes-academicas.pdf",
+    "geral_resolucao_cepe-09-2012_abreviacao-de-estudos.pdf",
+    "geral_resolucao_cepe-05-2014_abreviacao-de-estudos.pdf",
+    "geral_resolucao_cepe-12-2008_reprovacao-por-frequencia.pdf",
+    "geral_resolucao_cepe-24-2023_tcc-formato-remoto.pdf",
+    "geral_resolucao_consuni-32-2013_nome-social.pdf",
+    "geral_formulario_requerimento-segunda-chamada_2022-05.pdf",
+    "geral_organograma_campus-russas.pdf",
+]
+
 COURSE_FILES = {
     "cc": CC_FILES,
     "es": ES_FILES,
     "ec": EC_FILES,
     "ep": EP_FILES,
     "em": EM_FILES,
+    "geral": GERAL_FILES,
 }
 
 client = genai.Client(api_key=GEMINI_API_KEY)
