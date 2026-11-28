@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 import pytest
 from pypdf import PdfReader
@@ -18,6 +19,12 @@ DOCS = ROOT / "Documentos"
     ("carga hor´ aria m ´ ınima", "carga horária mínima"),
     ("Sum´ ario 1. Introdu¸ c˜ ao . . . . . . . . . . . . . 1 2. Est´ agio . . . . . . 4", "Sumário 1. Introdução 1 2. Estágio 4"),
     ("Art. 5º. Itens a), b) e c)... fim.", "Art. 5º. Itens a), b) e c)... fim."),
+    # Unicode combining accents (EM PPC), floating or attached
+    ("Projeto Pedago ́gico", "Projeto Pedagógico"),
+    ("Laborato ́ rio", "Laboratório"),
+    ("Magalha ̃es", "Magalhães"),
+    ("Fı́sica e Mecânica", "Física e Mecânica"),
+    ("é composto", "é composto"),
 ])
 def test_clean_text(raw, expected):
     assert rag_ingest.clean_text(raw) == expected
@@ -40,4 +47,11 @@ def test_clean_text_fixes_the_es_internship_manual():
 ])
 def test_clean_text_leaves_clean_documents_unchanged(path):
     raw = _raw(DOCS / path)
-    assert rag_ingest.clean_text(raw) == re.sub(r"\s+", " ", raw).strip()
+    expected = unicodedata.normalize("NFC", re.sub(r"\s+", " ", raw).strip())
+    assert rag_ingest.clean_text(raw) == expected
+
+
+def test_clean_text_fixes_the_em_ppc():
+    text = rag_ingest.clean_text(_raw(DOCS / "Eng. Mecanica" / "em_ppc_2019.pdf"))
+    assert not re.search(r"[̀-ͯ]", text)
+    assert "Laboratório" in text and "Mecânica" in text and "Física" in text

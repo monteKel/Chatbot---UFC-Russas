@@ -67,11 +67,23 @@ EP_FILES = [
     "ep_tcc_regulamento_2020.pdf",
 ]
 
+# Recovered from the old campus site (campusrussas.ufc.br) via the Wayback Machine; the coordination
+# never sent newer versions.
+EM_FILES = [
+    "em_atividades-complementares_manual_2019.2.pdf",
+    "em_estagio_manual-normatizacao_2019.2.pdf",
+    "em_tcc_manual_2019.2.pdf",
+    "em_ppc_2019.pdf",
+    "em_fluxograma_estrutura-curricular_2019.2.pdf",
+    "em_optativas_2019.2.pdf",
+]
+
 COURSE_FILES = {
     "cc": CC_FILES,
     "es": ES_FILES,
     "ec": EC_FILES,
     "ep": EP_FILES,
+    "em": EM_FILES,
 }
 
 client = genai.Client(api_key=GEMINI_API_KEY)
@@ -86,12 +98,19 @@ _COMBINING = {"´": "́", "˜": "̃", "ˆ": "̂", "`": "̀", "¨": "̈", "¸": "
 _SPLIT_ACCENT_DOTLESS_I = re.compile(r" ?([´˜ˆ`¨]) ?ı")
 _SPLIT_ACCENT = re.compile(r"([´˜ˆ`¨¸]) ?([A-Za-z])")
 _DOT_LEADERS = re.compile(r"(?:\. ?){4,}")
+# Other PDFs (e.g. the EM PPC) use Unicode combining accents, sometimes floating between spaces:
+# "Laborato ́ rio" -> "Laboratório", "Magalha ̃es" -> "Magalhães". A combining mark never starts a word.
+_FLOATING_COMBINING = re.compile(r"(\w) ([̀-ͯ]) ?")
+_DOTLESS_I_COMBINING = re.compile(r"ı([̀-ͯ])")
 
 
 def clean_text(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
     text = _SPLIT_ACCENT_DOTLESS_I.sub(lambda m: unicodedata.normalize("NFC", "i" + _COMBINING[m.group(1)]), text)
     text = _SPLIT_ACCENT.sub(lambda m: unicodedata.normalize("NFC", m.group(2) + _COMBINING[m.group(1)]), text)
+    text = _FLOATING_COMBINING.sub(r"\1\2", text)
+    text = _DOTLESS_I_COMBINING.sub(r"i\1", text)
+    text = unicodedata.normalize("NFC", text)
     text = _DOT_LEADERS.sub(" ", text)
     return re.sub(r"\s+", " ", text).strip()
 

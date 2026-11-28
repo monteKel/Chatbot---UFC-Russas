@@ -305,7 +305,7 @@ def test_certificate_requires_known_course(pdf_text):
     update, _ = cert_update(recorder)
     run(bot.handle_certificate(update, CONTEXT))
     assert "me diga qual é o seu curso" in recorder.sent[0]
-    db.set_course(recorder.chat_id, "Engenharia Mecânica")
+    db.set_course(recorder.chat_id, "Engenharia de Alimentos")   # a course without rules
     run(bot.handle_certificate(update, CONTEXT))
     assert "Ainda não tenho o regulamento" in recorder.sent[1]
 
@@ -481,7 +481,8 @@ def test_hours_listing_empty_shows_suggestions():
 
 @pytest.mark.parametrize("course,expected", [
     (CC, "/coordcc"), (EC, "/coordec"), ("Engenharia de Software", "/coordes"),
-    ("Engenharia de Produção", "/coordep"), ("Engenharia Mecânica", "Ainda não tenho"), (None, "Me diga qual"),
+    ("Engenharia de Produção", "/coordep"), ("Engenharia Mecânica", "/coordem"),
+    ("Engenharia de Alimentos", "Ainda não tenho"), (None, "Me diga qual"),
 ])
 def test_submission_command(course, expected):
     if course:

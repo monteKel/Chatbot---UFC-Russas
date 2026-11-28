@@ -23,6 +23,12 @@ DOC_TITLES = {
     "ep_fluxograma_integralizacao-curricular_2019.2.pdf": "Fluxograma curricular de Engenharia de Produção (2019.2)",
     "ep_ppc_2023.pdf": "Projeto Pedagógico de Engenharia de Produção (2023)",
     "ep_tcc_regulamento_2020.pdf": "Regulamento de TCC de Engenharia de Produção (2020)",
+    "em_atividades-complementares_manual_2019.2.pdf": "Regulamento de Atividades Complementares de Engenharia Mecânica (2018)",
+    "em_estagio_manual-normatizacao_2019.2.pdf": "Manual de Estágio de Engenharia Mecânica (2019.2)",
+    "em_tcc_manual_2019.2.pdf": "Manual de TCC de Engenharia Mecânica (2019.2)",
+    "em_ppc_2019.pdf": "Projeto Pedagógico de Engenharia Mecânica (2019)",
+    "em_fluxograma_estrutura-curricular_2019.2.pdf": "Estrutura curricular de Engenharia Mecânica (2019.2)",
+    "em_optativas_2019.2.pdf": "Disciplinas optativas de Engenharia Mecânica (2019.2)",
 }
 
 

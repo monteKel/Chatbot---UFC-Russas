@@ -695,7 +695,7 @@ async def faq(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "*Perguntas Frequentes*\n\n"
         "*Quantas horas complementares eu preciso?*\n"
         "Ciência da Computação: 192h. Engenharia de Software: 288h. Engenharia Civil: 60h. "
-        "Engenharia de Produção: 60h. Engenharia Mecânica: confirme com a coordenação (/coordem).\n\n"
+        "Engenharia de Produção: 60h. Engenharia Mecânica: 352h (regulamento de 2018).\n\n"
         "*Como registro e acompanho minhas horas aqui?*\n"
         "Mande o certificado em PDF ou foto, ou me conte a atividade (ex.: \"fiz um curso de 40h\"). "
         "Eu calculo pelo regulamento do seu curso e salvo depois da sua confirmação. Use /horas para ver o total.\n\n"

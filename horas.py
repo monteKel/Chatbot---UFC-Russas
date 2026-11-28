@@ -38,7 +38,7 @@ Regras oficiais do curso:
 
 Instruções:
 - Se o texto for um comprovante (certificado, declaração) ou o aluno disser que JÁ realizou uma atividade, chame register_activities com uma entrada por atividade.
-- Escolha o grupo (1 a 7, correspondendo a I a VII) e a letra do item conforme as regras acima.
+- Escolha o grupo (o número do algarismo romano: I=1, II=2, ..., VIII=8) e a letra do item conforme as regras acima.
 - Calcule credited_hours aplicando a regra de conversão e o limite do item (ex.: "1 hora por 2 horas de atividade" transforma 40h em 20h). NÃO aplique o teto do grupo; isso é feito depois.
 - Use apenas números que estejam no texto. Se faltar um dado necessário para o cálculo (carga horária, número de semanas, dias de evento), use credited_hours null e diga em missing_info o que falta.
 - Se a atividade não se encaixar em nenhum item das regras, ou se o texto não for um comprovante nem relato de atividade concluída, não chame a função."""
@@ -56,7 +56,7 @@ REGISTER_TOOL = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "group": {"type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7], "description": "Grupo da atividade: 1=I, 2=II, ..., 7=VII."},
+                            "group": {"type": "integer", "enum": sorted(ROMAN), "description": "Grupo da atividade: 1=I, 2=II, ..., 8=VIII."},
                             "item": {"type": "string", "description": "Letra do item dentro do grupo, ex.: 'c'."},
                             "activity_name": {"type": "string", "description": "Nome curto da atividade, ex.: 'Curso de Python (Udemy)'."},
                             "certificate_hours": {"type": ["number", "null"], "description": "Carga horária que consta no texto, ou null se não informada."},
