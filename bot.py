@@ -17,6 +17,7 @@ from google.genai import types
 from google.genai.errors import APIError
 
 import db
+import documentos
 import fontes
 import horas
 import llm
@@ -46,7 +47,9 @@ SYSTEM_INSTRUCTION = (
     "permite apagar as horas registradas; /comoentregar explica como entregar oficialmente na coordenação; /faq tem "
     "as dúvidas mais comuns. Esse registro é só um acompanhamento pessoal: a validação oficial continua sendo da "
     "coordenação. Quando o aluno quiser registrar horas ou mandar um certificado, diga que ele pode enviar o arquivo "
-    "aqui mesmo; nunca diga que o bot não recebe documentos."
+    "aqui mesmo; nunca diga que o bot não recebe documentos. O bot também envia os arquivos oficiais (formulários, "
+    "requerimentos, regulamentos e manuais) quando o aluno pede, e o comando /documentos lista todos. Nunca "
+    "transcreva um formulário ou documento inteiro na resposta: se o aluno quiser o arquivo, indique /documentos."
     "\n\nRegras adicionais: Responda sempre em português do Brasil, em texto simples, sem tabelas. "
     "Se o curso do aluno não estiver registrado e a resposta depender do curso, pergunte qual é o curso dele. "
     "Você não tem acesso à internet: use somente o contexto fornecido. Nunca invente exemplos, números, "
@@ -119,6 +122,7 @@ COMMANDS_TEXT = (
     "/feedback - Envia um feedback anônimo\n"
     "/horas - Mostra (e permite apagar) suas horas complementares registradas\n"
     "/comoentregar - Passo a passo para entregar suas horas complementares\n"
+    "/documentos - Formulários e documentos oficiais do seu curso\n"
     "/coordcc - Contato da coordenação de Ciência da Computação\n"
     "/coordes - Contato da coordenação de Engenharia de Software\n"
     "/coordep - Contato da coordenação de Engenharia de Produção\n"
@@ -172,6 +176,8 @@ async def retrieve_context(question: str, course_prefix: str | None, n_results: 
 def to_telegram_html(text: str) -> str:
     text = html.escape(text, quote=False)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text, flags=re.S)
+    # *italic*, but not "* item" bullets: no space right inside the asterisks, and no line breaks.
+    text = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"<i>\1</i>", text)
     text = re.sub(r"^#{1,6}\s*(.+)$", r"<b>\1</b>", text, flags=re.M)
     text = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", text)
     return text.replace("**", "")
@@ -282,11 +288,20 @@ async def resolve_course(chat_id: int, user_text: str) -> str | None:
     return course
 
 
-async def generate_reply(chat_id: int, user_text: str, course: str | None) -> tuple[str | None, str | None]:
+async def generate_reply(
+    chat_id: int, user_text: str, course: str | None, sent_documents: list = ()
+) -> tuple[str | None, str | None]:
     search_course = llm.course_named_in(user_text) or course
     course_prefix = COURSE_TO_PREFIX.get(search_course) if search_course else None
     retrieved_chunks = await retrieve_context(user_text, course_prefix)
     messages = build_messages(chat_id, user_text, retrieved_chunks, course)
+    if sent_documents:
+        titles = "; ".join(doc.title for doc in sent_documents)
+        messages[-1]["content"] += (
+            f"\n\n(O bot está enviando junto com esta resposta o(s) arquivo(s): {titles}. Não transcreva o "
+            "conteúdo deles: diga em poucas frases que o arquivo segue abaixo e, se o contexto disser, como usá-lo "
+            "(quem assina, onde entregar, prazo).)"
+        )
     reply_text, provider = await llm.answer(messages)
     if reply_text:
         reply_text = clean_source_line(reply_text, [title for _, title in retrieved_chunks or []])
@@ -389,7 +404,7 @@ async def process_text(update: Update, context: ContextTypes.DEFAULT_TYPE, user_
         return
 
     status = await TemporaryMessage.send(update, "Digitando...")
-    reply_text, provider, course, activities = None, None, None, None
+    reply_text, provider, course, activities, documents_to_send = None, None, None, None, []
     try:
         async with asyncio.timeout(MESSAGE_TIMEOUT):
             if is_emoji_only(user_text):
@@ -399,7 +414,9 @@ async def process_text(update: Update, context: ContextTypes.DEFAULT_TYPE, user_
                 if horas.supports(course) and horas.declares_activity(user_text):
                     activities = await horas.extract(user_text, course)
                 if not activities:
-                    reply_text, provider = await generate_reply(chat_id, user_text, course)
+                    if documentos.wants_document(user_text):
+                        documents_to_send = await documentos.select(user_text, COURSE_TO_PREFIX.get(course))
+                    reply_text, provider = await generate_reply(chat_id, user_text, course, documents_to_send)
     except TimeoutError:
         logger.error("Tempo esgotado gerando resposta para %s", chat_id)
     except Exception:
@@ -411,14 +428,19 @@ async def process_text(update: Update, context: ContextTypes.DEFAULT_TYPE, user_
     if activities:
         await send_hours_confirmation(update, course, activities, "texto", None, user_text)
         return
+    if reply_text is None and documents_to_send:
+        reply_text = "Aqui está o que você pediu:"
     if reply_text is None:
         logger.error("Todos os provedores falharam para %s", chat_id)
         reply_text = ERROR_REPLY
     else:
         logger.info("Resposta para %s gerada por %s", chat_id, provider)
         db.save_message(chat_id, "user", user_text)
-        db.save_message(chat_id, "model", reply_text)
+        sent_note = "".join(f"\n[Arquivo enviado: {doc.title}]" for doc in documents_to_send)
+        db.save_message(chat_id, "model", reply_text + sent_note)
     await send_formatted(update, reply_text)
+    for doc in documents_to_send:
+        await documentos.send(update.message, doc)
 
 
 async def send_hours_confirmation(
@@ -672,6 +694,47 @@ async def reset(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+def documents_menu(scope: str) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(("Formulário: " if doc.is_form else "") + doc.title[:60], callback_data=f"doc:{doc.id}")]
+            for doc in documentos.for_scope(scope)]
+    if scope != "geral":
+        rows.append([InlineKeyboardButton("Normas e formulários gerais da UFC", callback_data="doc:geral")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def documents_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    course = db.get_course(update.effective_chat.id)
+    prefix = COURSE_TO_PREFIX.get(course)
+    if prefix is None:
+        await update.message.reply_text(
+            "Normas e formulários gerais da UFC. Para ver também os do seu curso, me diga qual é o seu curso "
+            "(por exemplo: \"sou de Engenharia Civil\").",
+            reply_markup=documents_menu("geral"),
+        )
+        return
+    await update.message.reply_text(
+        f"Formulários e documentos oficiais de {course}. Toque em um para receber o arquivo.",
+        reply_markup=documents_menu(prefix),
+    )
+
+
+async def handle_documents_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    try:
+        await query.answer()
+    except BadRequest:
+        pass
+    key = query.data.split(":", 1)[1]
+    if key == "geral":
+        await _edit(query, "Normas e formulários gerais da UFC. Toque em um para receber o arquivo.", documents_menu("geral"))
+        return
+    doc = documentos.CATALOG.get(key)
+    if doc is None:
+        await query.message.reply_text("Esse documento não está mais disponível. Use /documentos de novo.")
+        return
+    await documentos.send(query.message, doc)
+
+
 async def handle_reset_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     try:
@@ -738,6 +801,8 @@ async def faq(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "*Onde encontro apoio psicológico?*\n"
         "A Assistência Estudantil do Campus de Russas atende por agendamento: (88) 3411-9235 "
         "ou pelo Instagram @ae.ufcrussas.\n\n"
+        "*Onde encontro os formulários e regulamentos?*\n"
+        "Use /documentos ou peça direto (ex.: \"me manda o requerimento de segunda chamada\") que eu envio o arquivo.\n\n"
         "*Como apago meus dados?*\n"
         "Use /reset: ele apaga seu curso, suas horas registradas e o histórico da conversa. "
         "O feedback é anônimo e não fica ligado a você.\n\n"
@@ -845,6 +910,7 @@ COMMANDS = {
     "feedback": feedback_command,
     "horas": hours_command,
     "comoentregar": submission_command,
+    "documentos": documents_command,
     "coordcc": coordcc,
     "coordes": coordes,
     "coordep": coordep,
@@ -870,6 +936,7 @@ def build_application() -> Application:
         new_private & (filters.PHOTO | filters.Document.PDF | filters.Document.IMAGE), handle_certificate))
     application.add_handler(CallbackQueryHandler(handle_hours_callback, pattern=r"^hrs:"))
     application.add_handler(CallbackQueryHandler(handle_reset_callback, pattern=r"^rst:"))
+    application.add_handler(CallbackQueryHandler(handle_documents_callback, pattern=r"^doc:"))
     application.add_handler(MessageHandler(new_private & (filters.VOICE | filters.AUDIO), handle_voice))
     application.add_handler(MessageHandler(new_private & (filters.Sticker.ALL | filters.Dice.ALL), handle_sticker))
     application.add_handler(MessageHandler(new_private & ~filters.TEXT, handle_unsupported))

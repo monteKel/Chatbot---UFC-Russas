@@ -69,6 +69,9 @@ def test_to_telegram_html():
     assert bot.to_telegram_html("**Grupo I** & x < y") == "<b>Grupo I</b> &amp; x &lt; y"
     assert bot.to_telegram_html("### Título\nuse `/horas`") == "<b>Título</b>\nuse <code>/horas</code>"
     assert bot.to_telegram_html("sem **fechar") == "sem fechar"
+    assert bot.to_telegram_html("no arquivo *Requerimento (UFC)* anexo") == "no arquivo <i>Requerimento (UFC)</i> anexo"
+    assert bot.to_telegram_html("* item um\n* item dois") == "* item um\n* item dois"
+    assert bot.to_telegram_html("2 * 3 = 6 e 4 * 5") == "2 * 3 = 6 e 4 * 5"
 
 
 TITLES = ["Regulamento de TCC de Engenharia de Software (2024.1)", "Projeto Pedagógico de Engenharia de Software (2017)"]
@@ -548,6 +551,62 @@ def test_voice_transcription_goes_to_text_flow(monkeypatch):
     run(bot.handle_voice(make_update(recorder, voice=FakeAttachment(b"ogg", duration=5)), CONTEXT))
     assert received == ["quantas horas preciso"]
     assert recorder.sent == []   # no "Você disse" echo
+
+
+# ---------- documents ----------
+
+def test_document_request_sends_the_file_instead_of_transcribing_it(chunks):
+    import documentos
+
+    documentos._telegram_file_ids.clear()
+    segunda = next(d for d in documentos.CATALOG.values() if d.filename.startswith("geral_formulario_requerimento-segunda"))
+    llm._providers = [provider("groq", [
+        completion(tool_calls=[tool_call("send_documents", json.dumps({"ids": [segunda.id]}))]),
+        completion("Segue o requerimento. Peça em até 3 dias úteis após a prova."),
+    ])]
+    recorder = Recorder()
+    run(bot.process_text(make_update(recorder), CONTEXT, "me manda o requerimento de segunda chamada"))
+    kinds = [e[0] for e in recorder.events]
+    assert kinds == ["send", "delete", "send", "document"]          # typing, removed, answer, then the file
+    assert recorder.events[3][1] == segunda.title
+    answer_prompt = llm._providers[0]["client"].calls[1]["messages"][-1]["content"]
+    assert "Não transcreva" in answer_prompt and segunda.title in answer_prompt
+    assert db.get_history(1000)[-1][1].endswith(f"[Arquivo enviado: {segunda.title}]")
+
+
+def test_documents_command_lists_course_files_and_general_button():
+    db.set_course(1000, CC)
+    recorder = Recorder()
+    run(bot.documents_command(make_update(recorder), CONTEXT))
+    text, markup = recorder.events[0][1], recorder.events[0][2]
+    labels = [row[0].text for row in markup.inline_keyboard]
+    assert "Ciência da Computação" in text
+    assert labels[0].startswith("Formulário:") and labels[-1] == "Normas e formulários gerais da UFC"
+    assert all("Software" not in label for label in labels)
+
+
+def test_documents_command_without_course_shows_general_files():
+    recorder = Recorder()
+    run(bot.documents_command(make_update(recorder), CONTEXT))
+    assert "me diga qual é o seu curso" in recorder.events[0][1]
+    labels = [row[0].text for row in recorder.events[0][2].inline_keyboard]
+    assert any("segunda chamada" in label for label in labels)
+
+
+def test_documents_callback_sends_file_or_opens_general_list():
+    import documentos
+
+    documentos._telegram_file_ids.clear()
+    db.set_course(1000, CC)
+    recorder = Recorder()
+    doc = documentos.for_scope("cc")[0]
+    run(bot.handle_documents_callback(make_callback_update(FakeQuery(recorder, f"doc:{doc.id}", "lista")), CONTEXT))
+    assert [e for e in recorder.events if e[0] == "document"][0][1] == doc.title
+    general = FakeQuery(recorder, "doc:geral", "lista")
+    run(bot.handle_documents_callback(make_callback_update(general), CONTEXT))
+    assert general.message.text.startswith("Normas e formulários gerais")
+    run(bot.handle_documents_callback(make_callback_update(FakeQuery(recorder, "doc:naoexiste", "lista")), CONTEXT))
+    assert "não está mais disponível" in recorder.sent[-1]
 
 
 # ---------- emojis ----------

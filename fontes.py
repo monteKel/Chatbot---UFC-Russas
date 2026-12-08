@@ -50,6 +50,54 @@ DOC_TITLES = {
     "geral_organograma_campus-russas.pdf": "Organograma do Campus de Russas",
 }
 
+# Sendable through /documentos but not searched (forms and files with no text worth indexing).
+FORM_TITLES = {
+    "cc_atividades-complementares_anexos-editaveis_2019.odt": "Anexos de Atividades Complementares de Ciência da Computação, com o Anexo III (editável)",
+    "cc_estagio_anexos-editaveis_2020.1.odt": "Anexos do Manual de Estágio de Ciência da Computação (editável)",
+    "cc_tcc_anexos-editaveis_2020.1.odt": "Anexos do Regulamento de TCC de Ciência da Computação (editável)",
+    "cc_formulario_declaracao-equiparacao-trabalho-como-estagio.odt": "Declaração de equiparação de trabalho como estágio (Ciência da Computação)",
+    "cc_formulario_requerimento-quebra-de-pre-requisito.pdf": "Requerimento de quebra de pré-requisito (Ciência da Computação)",
+    "cc_formulario_termo-aceitacao-orientacao-estagio.pdf": "Termo de aceitação de orientação de estágio (Ciência da Computação)",
+    "es_atividades-complementares_anexos-editaveis_2019.odt": "Anexos de Atividades Complementares de Engenharia de Software (editável)",
+    "es_formulario_integralizacao-atividades-complementares.pdf": "Anexo III: integralização de atividades complementares (Engenharia de Software)",
+    "es_estagio_anexos-editaveis_2020.odt": "Anexos do Manual de Estágio de Engenharia de Software (editável)",
+    "es_tcc_anexos-editaveis_2024.odt": "Anexos do Regulamento de TCC de Engenharia de Software (editável)",
+    "es_formulario_avaliacao-estagio-supervisionado.pdf": "Formulário de avaliação do estágio supervisionado (Engenharia de Software)",
+    "es_formulario_declaracao-equiparacao-trabalho-como-estagio.docx": "Declaração de equiparação de trabalho como estágio (Engenharia de Software)",
+    "es_formulario_requerimento-quebra-de-pre-requisito.pdf": "Requerimento de quebra de pré-requisito (Engenharia de Software)",
+    "es_formulario_termo-aceitacao-orientacao-tcc.pdf": "Termo de aceitação de orientação de TCC (Engenharia de Software)",
+    "es_fluxograma_ppc-obrigatorias.pdf": "Fluxograma das disciplinas obrigatórias de Engenharia de Software",
+    "ec_formulario_requerimento-outorga-de-grau_2026-01.pdf": "Requerimento de outorga de grau (Engenharia Civil, 2026)",
+    "ep_atividades-complementares_anexos-editaveis_2019.2.odt": "Anexos de Atividades Complementares de Engenharia de Produção (editável)",
+    "ep_estagio_anexos-editaveis_2019.2.odt": "Anexos do Manual de Estágio de Engenharia de Produção (editável)",
+    "ep_tcc_anexos-editaveis_2019.2.odt": "Anexos do Regulamento de TCC de Engenharia de Produção (editável)",
+    "ep_formulario_requerimento-quebra-de-pre-requisito.pdf": "Requerimento de quebra de pré-requisito (Engenharia de Produção)",
+    # These four live in the ES folder but are UFC-wide forms, valid for every course.
+    "es_formulario_requerimento-trancamento-total.pdf": "Requerimento de trancamento total de matrícula (UFC)",
+    "es_formulario_solicitacao-aproveitamento-de-estudos.pdf": "Formulário de solicitação de aproveitamento de estudos (UFC)",
+    "es_formulario_termo-desistencia-definitiva-de-curso.pdf": "Termo de desistência definitiva de curso (UFC)",
+    "es_formulario_termo-compromisso-estagio.pdf": "Termo de compromisso de estágio obrigatório (UFC)",
+    "geral_estatuto_ufc_2025.pdf": "Estatuto da UFC (2025)",
+    "geral_resolucao_cepe-08-2013_bolsas-e-auxilios.pdf": "Resolução CEPE nº 08/2013 (bolsas e auxílios)",
+    "geral_resolucao_cepe-02-2018_bolsas-altera-res-08-2013.pdf": "Resolução CEPE nº 02/2018 (altera a resolução de bolsas)",
+}
+
+UNIVERSITY_WIDE_FORMS = {
+    "es_formulario_requerimento-trancamento-total.pdf",
+    "es_formulario_solicitacao-aproveitamento-de-estudos.pdf",
+    "es_formulario_termo-desistencia-definitiva-de-curso.pdf",
+    "es_formulario_termo-compromisso-estagio.pdf",
+}
+
+COURSE_FOLDERS = {
+    "cc": "Ciencia da Computacao",
+    "es": "Eng. Software",
+    "ep": "Eng. Producao",
+    "ec": "Eng. Civil",
+    "em": "Eng. Mecanica",
+    "geral": "Geral",
+}
+
 
 def doc_title(filename: str | None) -> str:
     if not filename:

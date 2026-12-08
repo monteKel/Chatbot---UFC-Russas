@@ -12,6 +12,8 @@ from google.genai import types
 from google.genai.errors import APIError
 from pypdf import PdfReader
 
+from fontes import COURSE_FOLDERS
+
 load_dotenv()
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
@@ -23,14 +25,6 @@ CHUNK_OVERLAP = 200
 EMBED_BATCH_SIZE = 20
 
 DOCS_ROOT = Path("Documentos")
-COURSE_FOLDERS = {
-    "cc": "Ciencia da Computacao",
-    "es": "Eng. Software",
-    "ep": "Eng. Producao",
-    "ec": "Eng. Civil",
-    "em": "Eng. Mecanica",
-    "geral": "Geral",
-}
 
 CC_FILES = [
     "cc_atividades-complementares_regulamento_2019.pdf",

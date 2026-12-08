@@ -74,6 +74,7 @@ class Recorder:
         self.chat_id = chat_id
         self.events: list[tuple] = []
         self.fail_delete = False
+        self.fail_documents = False
         self.html_rejected = False
         self._next_id = 1
 
@@ -105,6 +106,19 @@ class SentMessage:
 
     async def reply_text(self, text, reply_markup=None, parse_mode=None, **kwargs):
         return await _send(self.recorder, text, reply_markup, parse_mode)
+
+    async def reply_document(self, document, filename=None, caption=None, **kwargs):
+        return await _send_document(self.recorder, document, filename, caption)
+
+
+async def _send_document(recorder: Recorder, document, filename=None, caption=None):
+    if recorder.fail_documents:
+        raise BadRequest("Wrong file identifier/http url specified")
+    source = document if isinstance(document, str) else getattr(document, "name", "arquivo")
+    recorder.events.append(("document", caption, filename, source))
+    message = SentMessage(recorder, caption or "")
+    message.document = SimpleNamespace(file_id=f"TG-{message.message_id}")
+    return message
 
 
 async def _send(recorder: Recorder, text, reply_markup=None, parse_mode=None):
@@ -158,6 +172,9 @@ class FakeIncoming:
 
     async def reply_text(self, text, reply_markup=None, parse_mode=None, **kwargs):
         return await _send(self.recorder, text, reply_markup, parse_mode)
+
+    async def reply_document(self, document, filename=None, caption=None, **kwargs):
+        return await _send_document(self.recorder, document, filename, caption)
 
 
 def make_update(recorder: Recorder, **message_kwargs):
