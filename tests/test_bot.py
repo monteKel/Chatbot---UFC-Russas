@@ -594,7 +594,8 @@ def test_first_message_and_long_questions_are_searched_as_written(searches):
     llm._providers = [provider("groq", [completion("r1"), completion("r2")])]
     run(bot.process_text(make_update(Recorder()), CONTEXT, "como funciona o TCC?"))           # no history yet
     long_question = ("qual é o procedimento completo para solicitar a quebra de pré-requisito de uma disciplina "
-                     "obrigatória quando eu estiver no último semestre do curso de computação?")
+                     "obrigatória quando eu estiver no último semestre da graduação aqui no campus?")
+    assert not llm.mentions_course(long_question)                                               # no course detection call
     assert len(long_question.split()) > bot.FOLLOW_UP_MAX_WORDS
     run(bot.process_text(make_update(Recorder()), CONTEXT, long_question))
     assert searches == ["como funciona o TCC?", long_question]
