@@ -553,6 +553,54 @@ def test_voice_transcription_goes_to_text_flow(monkeypatch):
     assert recorder.sent == []   # no "Você disse" echo
 
 
+# ---------- conversation context ----------
+
+@pytest.fixture
+def searches(monkeypatch):
+    seen = []
+
+    async def fake_retrieve(question, course_prefix, n_results=10):
+        seen.append(question)
+        return [("Trecho sobre segunda chamada.", "Requerimento de segunda chamada do Campus de Russas")]
+
+    monkeypatch.setattr(bot, "retrieve_context", fake_retrieve)
+    return seen
+
+
+def test_follow_up_is_searched_with_the_conversation_subject(searches):
+    db.save_message(1000, "user", "me manda o requerimento de segunda chamada")
+    db.save_message(1000, "model", "Segue o requerimento de segunda chamada. [Arquivo enviado: Requerimento]")
+    llm._providers = [provider("groq", [completion("Como funciona o requerimento de segunda chamada?"),
+                                        completion("Você pede em até 3 dias úteis.")])]
+    recorder = Recorder()
+    run(bot.process_text(make_update(recorder), CONTEXT, "como aquilo funciona?"))
+    assert searches == ["Como funciona o requerimento de segunda chamada?"]
+    condense_prompt = llm._providers[0]["client"].calls[0]["messages"][1]["content"]
+    assert "segunda chamada" in condense_prompt and "como aquilo funciona?" in condense_prompt
+    answer_prompt = llm._providers[0]["client"].calls[1]["messages"][-1]["content"]
+    assert "como aquilo funciona?" in answer_prompt and "o aluno quer saber: Como funciona o requerimento" in answer_prompt
+    assert recorder.visible == ["Você pede em até 3 dias úteis."]
+
+
+def test_follow_up_falls_back_to_previous_question_when_rewrite_fails(searches, no_sleep):
+    db.save_message(1000, "user", "me manda o requerimento de segunda chamada")
+    db.save_message(1000, "model", "Segue o requerimento.")
+    llm._providers = [provider("groq", [completion(None), completion("Resposta.")])]
+    run(bot.process_text(make_update(Recorder()), CONTEXT, "e o prazo?"))
+    assert searches == ["me manda o requerimento de segunda chamada\ne o prazo?"]
+
+
+def test_first_message_and_long_questions_are_searched_as_written(searches):
+    llm._providers = [provider("groq", [completion("r1"), completion("r2")])]
+    run(bot.process_text(make_update(Recorder()), CONTEXT, "como funciona o TCC?"))           # no history yet
+    long_question = ("qual é o procedimento completo para solicitar a quebra de pré-requisito de uma disciplina "
+                     "obrigatória quando eu estiver no último semestre do curso de computação?")
+    assert len(long_question.split()) > bot.FOLLOW_UP_MAX_WORDS
+    run(bot.process_text(make_update(Recorder()), CONTEXT, long_question))
+    assert searches == ["como funciona o TCC?", long_question]
+    assert len(llm._providers[0]["client"].calls) == 2                                          # no rewrite calls
+
+
 # ---------- documents ----------
 
 def test_document_request_sends_the_file_instead_of_transcribing_it(chunks):
