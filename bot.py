@@ -41,6 +41,14 @@ CHROMA_PATH = os.environ.get('CHROMA_PATH', 'chroma_db')
 HISTORY_LIMIT = int(os.environ.get('HISTORY_LIMIT', 10))
 CONDENSE_HISTORY_MESSAGES = 6
 FOLLOW_UP_MAX_WORDS = 20
+# The whole conversation is remembered through a short running summary: everything except the newest
+# SUMMARY_KEEP_RECENT messages is folded into it, SUMMARY_BATCH messages (two exchanges) at a time.
+SUMMARY_KEEP_RECENT = 4
+SUMMARY_BATCH = 4
+SUMMARY_MAX_MESSAGES = 16
+SUMMARY_MAX_CHARS = 1200
+SUMMARY_TIMEOUT = 40
+_summarizing: set[int] = set()
 SYSTEM_INSTRUCTION = (
     os.environ.get('PROMPT_GENAI', '')
     + "\n\nO que este bot sabe fazer: o aluno pode mandar aqui no chat o certificado ou declaração em PDF ou foto, "
@@ -250,6 +258,12 @@ def build_messages(chat_id: int, user_text: str, chunks: list[tuple[str, str]] |
         hours_suggestions = horas.suggestions(chat_id, course)
         if hours_suggestions:
             system += f"\n\n{hours_suggestions}"
+    conversation_summary, _ = db.get_summary(chat_id)
+    if conversation_summary:
+        system += (
+            "\n\nResumo de tudo que já foi conversado com este aluno (as mensagens mais recentes aparecem "
+            f"completas logo abaixo):\n{conversation_summary}"
+        )
     history = _bounded_history(chat_id)
     kept_chunks = list(chunks or [])
 
@@ -298,7 +312,7 @@ async def search_query(chat_id: int, user_text: str) -> str:
     history = db.get_history(chat_id, limit=CONDENSE_HISTORY_MESSAGES)
     if not history or len(user_text.split()) > FOLLOW_UP_MAX_WORDS:
         return user_text
-    condensed = await llm.condense_question(history, user_text)
+    condensed = await llm.condense_question(history, user_text, db.get_summary(chat_id)[0])
     if condensed:
         logger.info("Pergunta reescrita para a busca: %r", condensed)
         return condensed
@@ -328,6 +342,32 @@ async def generate_reply(
     if reply_text:
         reply_text = clean_source_line(reply_text, [title for _, title in retrieved_chunks or []])
     return reply_text, provider
+
+
+async def update_summary(chat_id: int) -> None:
+    """Folds the messages that left the recent window into the conversation summary. Runs after the
+    reply was sent, so the student never waits for it; if it fails, the same messages are tried next time."""
+    if chat_id in _summarizing:
+        return
+    pending = db.messages_to_summarize(chat_id, SUMMARY_KEEP_RECENT)
+    if len(pending) < SUMMARY_BATCH:
+        return
+    _summarizing.add(chat_id)
+    try:
+        # Conversations from before the summary existed can have hundreds of messages: only the newest count.
+        pending = pending[-SUMMARY_MAX_MESSAGES:]
+        previous, _ = db.get_summary(chat_id)
+        async with asyncio.timeout(SUMMARY_TIMEOUT):
+            summary = await llm.summarize_conversation(
+                previous, [(role, content) for _, role, content in pending], SUMMARY_MAX_CHARS
+            )
+        if summary:
+            db.save_summary(chat_id, summary, pending[-1][0])
+            logger.info("Resumo da conversa de %s atualizado (%d caracteres)", chat_id, len(summary))
+    except Exception:
+        logger.exception("Falha ao atualizar o resumo da conversa de %s", chat_id)
+    finally:
+        _summarizing.discard(chat_id)
 
 
 def is_emoji_only(text: str) -> bool:
@@ -463,6 +503,7 @@ async def process_text(update: Update, context: ContextTypes.DEFAULT_TYPE, user_
     await send_formatted(update, reply_text)
     for doc in documents_to_send:
         await documentos.send(update.message, doc)
+    await update_summary(chat_id)
 
 
 async def send_hours_confirmation(

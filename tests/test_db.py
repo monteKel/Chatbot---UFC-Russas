@@ -85,3 +85,27 @@ def test_migration_adds_new_columns_to_old_database(monkeypatch, tmp_path):
     assert "last_active_at" in {row[1] for row in old.execute("PRAGMA table_info(users)")}
     # Rows saved before the course column existed still count for the student's current course.
     assert db.hours_by_group(1, "Engenharia Civil") == {7: 24}
+
+
+def test_summary_covers_older_messages_and_leaves_recent_ones_out():
+    for i in range(7):
+        db.save_message(1, "user" if i % 2 == 0 else "model", f"m{i}")
+    assert db.get_summary(1) == (None, 0)
+    pending = db.messages_to_summarize(1, keep_recent=4)
+    assert [content for _, _, content in pending] == ["m0", "m1", "m2"]
+    db.save_summary(1, "resumo", pending[-1][0])
+    assert db.get_summary(1) == ("resumo", pending[-1][0])
+    assert db.messages_to_summarize(1, keep_recent=4) == []
+    db.save_message(1, "user", "m7")
+    assert [content for _, _, content in db.messages_to_summarize(1, keep_recent=4)] == ["m3"]
+
+
+def test_reset_deletes_the_summary_and_a_late_summary_is_not_saved():
+    db.save_message(1, "user", "antes do reset")
+    old_id = db.messages_to_summarize(1, keep_recent=0)[-1][0]
+    db.save_summary(1, "resumo antigo", old_id)
+    db.delete_user_data(1)
+    assert db.get_summary(1) == (None, 0)
+    db.save_message(1, "user", "conversa nova")
+    db.save_summary(1, "resumo antigo", old_id)          # was being generated while the student ran /reset
+    assert db.get_summary(1) == (None, 0)

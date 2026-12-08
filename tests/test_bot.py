@@ -602,6 +602,42 @@ def test_first_message_and_long_questions_are_searched_as_written(searches):
     assert len(llm._providers[0]["client"].calls) == 2                                          # no rewrite calls
 
 
+def test_whole_conversation_is_remembered_through_a_summary(chunks):
+    for i in range(3):
+        db.save_message(1000, "user", f"pergunta antiga {i}")
+        db.save_message(1000, "model", f"resposta antiga {i}")
+    summary = "- Aluno pediu o requerimento de segunda chamada."
+    llm._providers = [provider("groq", [completion("pergunta reescrita"), completion("Resposta nova."),
+                                        completion(summary)])]
+    recorder = Recorder()
+    run(bot.process_text(make_update(recorder), CONTEXT, "e agora?"))
+    assert recorder.visible == ["Resposta nova."]
+    calls = llm._providers[0]["client"].calls
+    assert len(calls) == 3                                           # rewrite, answer, then the summary
+    summary_input = calls[2]["messages"][1]["content"]
+    assert "pergunta antiga 0" in summary_input and "resposta antiga 1" in summary_input
+    assert "pergunta antiga 2" not in summary_input                  # the newest messages stay verbatim
+    assert db.get_summary(1000)[0] == summary
+
+    llm._providers = [provider("groq", [completion("outra reescrita"), completion("Resposta.")])]
+    run(bot.process_text(make_update(Recorder()), CONTEXT, "e o prazo?"))
+    calls = llm._providers[0]["client"].calls
+    assert summary in calls[0]["messages"][1]["content"]             # the rewrite sees the old part of the conversation
+    assert summary in calls[1]["messages"][0]["content"]             # and so does the answer
+    assert len(calls) == 2                                           # only 2 new messages: no new summary yet
+
+
+def test_summary_failure_does_not_affect_the_reply(chunks, no_sleep):
+    for i in range(4):
+        db.save_message(1000, "user", f"pergunta antiga {i}")
+        db.save_message(1000, "model", f"resposta antiga {i}")
+    llm._providers = [provider("groq", [completion("reescrita"), completion("Resposta nova."), completion(None)])]
+    recorder = Recorder()
+    run(bot.process_text(make_update(recorder), CONTEXT, "e agora?"))
+    assert recorder.visible == ["Resposta nova."]
+    assert db.get_summary(1000) == (None, 0)                         # tried again on the next message
+
+
 # ---------- documents ----------
 
 def test_document_request_sends_the_file_instead_of_transcribing_it(chunks):

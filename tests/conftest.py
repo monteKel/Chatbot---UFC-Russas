@@ -37,6 +37,7 @@ def clean_state():
     import bot
 
     bot.awaiting_feedback.clear()
+    bot._summarizing.clear()
     yield
 
 

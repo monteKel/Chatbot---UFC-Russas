@@ -30,6 +30,8 @@ def init_db() -> None:
         """
     )
     _ensure_column("users", "last_active_at", "TEXT")
+    _ensure_column("users", "conversation_summary", "TEXT")
+    _ensure_column("users", "summary_upto", "INTEGER")
     _conn.execute(
         """
         CREATE TABLE IF NOT EXISTS messages (
@@ -111,6 +113,35 @@ def get_history(chat_id: int, limit: int = 30) -> list[tuple[str, str]]:
         (chat_id, limit),
     ).fetchall()
     return list(reversed(rows))
+
+
+def get_summary(chat_id: int) -> tuple[str | None, int]:
+    """Running summary of the conversation and the id of the last message it covers."""
+    row = _conn.execute(
+        "SELECT conversation_summary, summary_upto FROM users WHERE chat_id = ?", (chat_id,)
+    ).fetchone()
+    return (row[0], row[1] or 0) if row else (None, 0)
+
+
+def messages_to_summarize(chat_id: int, keep_recent: int) -> list[tuple[int, str, str]]:
+    """Messages not in the summary yet, leaving out the `keep_recent` newest (they go to the model verbatim)."""
+    _, upto = get_summary(chat_id)
+    rows = _conn.execute(
+        "SELECT id, role, content FROM messages WHERE chat_id = ? AND id > ? ORDER BY id",
+        (chat_id, upto),
+    ).fetchall()
+    return rows[:max(0, len(rows) - keep_recent)]
+
+
+def save_summary(chat_id: int, summary: str, upto: int) -> None:
+    # The summary is written after a slow model call: if the student ran /reset meanwhile, the messages it
+    # covers are gone and it must not land on the fresh conversation.
+    _conn.execute(
+        "UPDATE users SET conversation_summary = ?, summary_upto = ? WHERE chat_id = ? "
+        "AND EXISTS (SELECT 1 FROM messages WHERE id = ? AND chat_id = ?)",
+        (summary, upto, chat_id, upto, chat_id),
+    )
+    _conn.commit()
 
 
 def set_course(chat_id: int, course: str) -> None:

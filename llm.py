@@ -287,12 +287,17 @@ CONDENSE_PROMPT = (
 )
 
 
-async def condense_question(history: list[tuple[str, str]], user_text: str) -> str | None:
+def _transcript(history: list[tuple[str, str]], max_chars: int) -> str:
+    return "\n".join(f"{'Assistente' if role == 'model' else 'Aluno'}: {content[:max_chars]}" for role, content in history)
+
+
+async def condense_question(history: list[tuple[str, str]], user_text: str, summary: str | None = None) -> str | None:
     """Turns a follow-up like "como aquilo funciona?" into a standalone question for the document search."""
-    lines = [f"{'Assistente' if role == 'model' else 'Aluno'}: {content[:500]}" for role, content in history]
+    earlier = f"Resumo do início da conversa:\n{summary}\n\n" if summary else ""
     messages = [
         {"role": "system", "content": CONDENSE_PROMPT},
-        {"role": "user", "content": "Histórico:\n" + "\n".join(lines) + f"\n\nÚltima mensagem do aluno: {user_text}"},
+        {"role": "user", "content": f"{earlier}Histórico recente:\n{_transcript(history, 500)}"
+                                    f"\n\nÚltima mensagem do aluno: {user_text}"},
     ]
 
     async def operation(provider: dict) -> str:
@@ -304,6 +309,38 @@ async def condense_question(history: list[tuple[str, str]], user_text: str) -> s
 
     condensed, _ = await _with_failover(operation, max_wait=SHORT_RETRY_MAX_WAIT)
     return condensed
+
+
+SUMMARY_PROMPT = (
+    "Você mantém um resumo curto de uma conversa entre um aluno e o assistente da UFC Russas, para o assistente "
+    "lembrar do que já foi conversado. Atualize o resumo anterior com as mensagens novas. Guarde o que importa para "
+    "continuar a conversa: o curso do aluno, o que ele perguntou, o que ficou respondido (prazos, horas, regras e "
+    "números exatamente como foram ditos), os arquivos que o bot enviou e o que o aluno contou sobre a situação dele. "
+    "Tire o que deixou de importar. Escreva em tópicos curtos, em português, com no máximo {max_chars} caracteres, "
+    "sem inventar nada. Responda só com o resumo."
+)
+
+
+async def summarize_conversation(previous: str | None, history: list[tuple[str, str]], max_chars: int) -> str | None:
+    """Folds older messages into the running summary of the conversation, so the bot remembers all of it."""
+    messages = [
+        {"role": "system", "content": SUMMARY_PROMPT.format(max_chars=max_chars)},
+        {"role": "user", "content": f"Resumo anterior:\n{previous or '(nenhum, a conversa está começando)'}"
+                                    f"\n\nMensagens novas:\n{_transcript(history, 600)}"},
+    ]
+
+    async def operation(provider: dict) -> str:
+        response = await _create(provider, messages)
+        content = (response.choices[0].message.content or "").strip()
+        if not content:
+            raise RuntimeError("resumo vazio")
+        return content
+
+    summary, _ = await _with_failover(operation, max_wait=SHORT_RETRY_MAX_WAIT)
+    if summary and len(summary) > max_chars:
+        cut = summary.rfind("\n", 0, max_chars)
+        summary = summary[:cut if cut > max_chars // 2 else max_chars].rstrip()
+    return summary
 
 
 async def transcribe(audio: bytes, filename: str) -> str | None:

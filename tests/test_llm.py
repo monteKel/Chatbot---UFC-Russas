@@ -190,3 +190,24 @@ def test_transcribe():
     assert run(llm.transcribe(b"audio", "a.ogg")) is None
     llm._providers = [provider("openrouter")]
     assert run(llm.transcribe(b"audio", "a.ogg")) is None
+
+
+def test_summarize_conversation_sends_previous_summary_and_trims_at_a_line_break():
+    long_summary = "\n".join(f"- tópico {i} " + "x" * 50 for i in range(40))
+    llm._providers = [provider("groq", [completion(long_summary)])]
+    summary = run(llm.summarize_conversation("- aluno de Civil", [("user", "q"), ("model", "a")], 500))
+    assert len(summary) <= 500 and summary.endswith("x")
+    system, user = llm._providers[0]["client"].calls[0]["messages"]
+    assert "500" in system["content"]
+    assert "- aluno de Civil" in user["content"] and "Aluno: q" in user["content"] and "Assistente: a" in user["content"]
+
+
+def test_summarize_conversation_failure_returns_none(no_sleep):
+    llm._providers = [provider("groq", [completion(None)])]
+    assert run(llm.summarize_conversation(None, [("user", "q")], 500)) is None
+
+
+def test_condense_question_includes_the_conversation_summary():
+    llm._providers = [provider("groq", [completion("Qual o prazo do trancamento?")])]
+    run(llm.condense_question([("user", "oi")], "e o prazo?", "- Aluno quer trancar o semestre."))
+    assert "Aluno quer trancar o semestre" in llm._providers[0]["client"].calls[0]["messages"][1]["content"]
