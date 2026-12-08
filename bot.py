@@ -38,7 +38,9 @@ TELEGRAM_BOT_TOKEN = os.environ['TELEGRAM_BOT_TOKEN']
 GEMINI_API_KEY = os.environ['GEMINI_API_KEY']
 EMBEDDING_MODEL = os.environ.get('EMBEDDING_MODEL', 'gemini-embedding-001')
 CHROMA_PATH = os.environ.get('CHROMA_PATH', 'chroma_db')
-HISTORY_LIMIT = int(os.environ.get('HISTORY_LIMIT', 6))
+HISTORY_LIMIT = int(os.environ.get('HISTORY_LIMIT', 10))
+CONDENSE_HISTORY_MESSAGES = 6
+FOLLOW_UP_MAX_WORDS = 20
 SYSTEM_INSTRUCTION = (
     os.environ.get('PROMPT_GENAI', '')
     + "\n\nO que este bot sabe fazer: o aluno pode mandar aqui no chat o certificado ou declaração em PDF ou foto, "
@@ -51,6 +53,8 @@ SYSTEM_INSTRUCTION = (
     "requerimentos, regulamentos e manuais) quando o aluno pede, e o comando /documentos lista todos. Nunca "
     "transcreva um formulário ou documento inteiro na resposta: se o aluno quiser o arquivo, indique /documentos."
     "\n\nRegras adicionais: Responda sempre em português do Brasil, em texto simples, sem tabelas. "
+    "Use o histórico da conversa para entender perguntas de continuação: \"isso\", \"aquilo\", \"e o prazo?\" "
+    "se referem ao assunto das mensagens anteriores, inclusive aos arquivos que você acabou de enviar. "
     "Se o curso do aluno não estiver registrado e a resposta depender do curso, pergunte qual é o curso dele. "
     "Você não tem acesso à internet: use somente o contexto fornecido. Nunca invente exemplos, números, "
     "limites de horas ou regras que não estejam escritos no contexto; se o contexto não trouxer exemplos de uma "
@@ -288,13 +292,31 @@ async def resolve_course(chat_id: int, user_text: str) -> str | None:
     return course
 
 
+async def search_query(chat_id: int, user_text: str) -> str:
+    """What to search the documents for. A short follow-up ("como aquilo funciona?") says nothing on its own,
+    so it is rewritten with the conversation; long messages are already self-contained."""
+    history = db.get_history(chat_id, limit=CONDENSE_HISTORY_MESSAGES)
+    if not history or len(user_text.split()) > FOLLOW_UP_MAX_WORDS:
+        return user_text
+    condensed = await llm.condense_question(history, user_text)
+    if condensed:
+        logger.info("Pergunta reescrita para a busca: %r", condensed)
+        return condensed
+    previous_question = next((content for role, content in reversed(history) if role == "user"), "")
+    return f"{previous_question}\n{user_text}".strip()
+
+
 async def generate_reply(
     chat_id: int, user_text: str, course: str | None, sent_documents: list = ()
 ) -> tuple[str | None, str | None]:
-    search_course = llm.course_named_in(user_text) or course
+    search_text = await search_query(chat_id, user_text)
+    search_course = llm.course_named_in(search_text) or course
     course_prefix = COURSE_TO_PREFIX.get(search_course) if search_course else None
-    retrieved_chunks = await retrieve_context(user_text, course_prefix)
-    messages = build_messages(chat_id, user_text, retrieved_chunks, course)
+    retrieved_chunks = await retrieve_context(search_text, course_prefix)
+    question = user_text
+    if search_text != user_text:
+        question = f"{user_text}\n(Pelo histórico da conversa, o aluno quer saber: {search_text})"
+    messages = build_messages(chat_id, question, retrieved_chunks, course)
     if sent_documents:
         titles = "; ".join(doc.title for doc in sent_documents)
         messages[-1]["content"] += (

@@ -279,6 +279,33 @@ async def answer(messages: list[dict]) -> tuple[str | None, str | None]:
     return await _with_failover(operation, max_wait=SHORT_RETRY_MAX_WAIT)
 
 
+CONDENSE_PROMPT = (
+    "Você recebe o histórico de uma conversa entre um aluno e o assistente da UFC Russas e a última mensagem do aluno. "
+    "Reescreva a última mensagem como uma pergunta completa e independente, trocando referências como \"isso\", "
+    "\"aquilo\", \"ele\" ou \"e o prazo?\" pelo assunto de que se trata no histórico. Se a mensagem já for "
+    "independente, devolva-a igual. Responda só com a pergunta reescrita, sem explicações."
+)
+
+
+async def condense_question(history: list[tuple[str, str]], user_text: str) -> str | None:
+    """Turns a follow-up like "como aquilo funciona?" into a standalone question for the document search."""
+    lines = [f"{'Assistente' if role == 'model' else 'Aluno'}: {content[:500]}" for role, content in history]
+    messages = [
+        {"role": "system", "content": CONDENSE_PROMPT},
+        {"role": "user", "content": "Histórico:\n" + "\n".join(lines) + f"\n\nÚltima mensagem do aluno: {user_text}"},
+    ]
+
+    async def operation(provider: dict) -> str:
+        response = await _create(provider, messages)
+        content = (response.choices[0].message.content or "").strip().strip('"')
+        if not content:
+            raise RuntimeError("reescrita vazia")
+        return content
+
+    condensed, _ = await _with_failover(operation, max_wait=SHORT_RETRY_MAX_WAIT)
+    return condensed
+
+
 async def transcribe(audio: bytes, filename: str) -> str | None:
     groq = next((p for p in get_providers() if p["name"] == "groq"), None)
     if groq is None:
